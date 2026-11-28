@@ -493,17 +493,34 @@ msgInput.addEventListener('input', () => {
   popup.classList.add('hidden');
 });
 
-$('#composer').onsubmit = e => {
+$('#composer').onsubmit = async e => {
   e.preventDefault();
   const body = msgInput.value.trim();
   if (!body || !state.active) return;
-  state.socket.emit('message:send', { conversationId: state.active.id, body }, r => {
-    if (r?.error) toast(r.error);
-  });
   msgInput.value = '';
   msgInput.style.height = 'auto';
   $('#mentionPopup').classList.add('hidden');
-  state.socket.emit('typing', { conversationId: state.active.id, active: false });
+  if (state.socket?.connected) {
+    state.socket.emit('message:send', { conversationId: state.active.id, body }, r => {
+      if (r?.error) toast(r.error);
+    });
+    state.socket.emit('typing', { conversationId: state.active.id, active: false });
+  } else {
+    try {
+      const msg = await api(`/api/conversations/${state.active.id}/messages`, {
+        method: 'POST',
+        body: JSON.stringify({ body })
+      });
+      if (!state.messages.some(x => x.id === msg.id)) {
+        state.messages.push(msg);
+        $('#messageList').appendChild(buildMessageEl(msg));
+        scrollDown();
+      }
+      loadConversations();
+    } catch (err) {
+      toast(err.message);
+    }
+  }
 };
 
 // Emoji picker
@@ -597,19 +614,31 @@ async function openThread(messageId) {
   body.scrollTop = body.scrollHeight;
 }
 
-$('#threadComposer').onsubmit = e => {
+$('#threadComposer').onsubmit = async e => {
   e.preventDefault();
   const input = $('#threadInput');
   const body = input.value.trim();
   if (!body || !state.active || !state.activeThreadId) return;
-  state.socket.emit(
-    'message:send',
-    { conversationId: state.active.id, body, parentId: state.activeThreadId },
-    r => {
-      if (r?.error) toast(r.error);
-    }
-  );
   input.value = '';
+  if (state.socket?.connected) {
+    state.socket.emit(
+      'message:send',
+      { conversationId: state.active.id, body, parentId: state.activeThreadId },
+      r => {
+        if (r?.error) toast(r.error);
+      }
+    );
+  } else {
+    try {
+      await api(`/api/conversations/${state.active.id}/messages`, {
+        method: 'POST',
+        body: JSON.stringify({ body, parentId: state.activeThreadId })
+      });
+      await openThread(state.activeThreadId);
+    } catch (err) {
+      toast(err.message);
+    }
+  }
 };
 
 $('#pinsBtn').onclick = async () => {
@@ -1186,10 +1215,36 @@ $('#addWebhookForm').onsubmit = async e => {
 
 $('#closeLightboxBtn').onclick = () => $('#lightboxDialog').close();
 
+let pollTimer = null;
+function startPollingFallback() {
+  if (pollTimer) return;
+  pollTimer = setInterval(async () => {
+    if (!state.me || state.socket?.connected) return;
+    try {
+      await loadConversations();
+      if (state.active) {
+        const res = await api(`/api/conversations/${state.active.id}/messages`);
+        const nextMsgs = res.messages || [];
+        if (JSON.stringify(nextMsgs) !== JSON.stringify(state.messages)) {
+          state.messages = nextMsgs;
+          state.reads = res.reads || [];
+          renderMessageList();
+          scrollDown();
+        }
+      }
+    } catch {}
+  }, 4000);
+}
+
 // ─── Socket.IO Real-Time Sync ─────────────────────────────────────────────────
 function connectSocket() {
+  if (typeof window.io !== 'function') {
+    startPollingFallback();
+    return;
+  }
   if (state.socket) state.socket.disconnect();
-  state.socket = io();
+  state.socket = window.io({ reconnectionAttempts: 3, timeout: 4000 });
+  state.socket.on('connect_error', () => startPollingFallback());
 
   state.socket.on('presence:list', ids => {
     state.onlineUsers = new Set(ids);

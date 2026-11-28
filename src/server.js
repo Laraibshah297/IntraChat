@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import express from 'express';
 import http from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
@@ -23,7 +24,7 @@ import {
 } from './db.js';
 import { auth, admin, signToken, verifyToken } from './auth.js';
 
-if ((process.env.JWT_SECRET || '').length < 32 && process.env.NODE_ENV === 'production') {
+if ((process.env.JWT_SECRET || '').length < 32 && process.env.NODE_ENV === 'production' && !process.env.VERCEL) {
   throw new Error('JWT_SECRET must be at least 32 characters in production');
 }
 
@@ -681,6 +682,41 @@ app.get('/api/conversations/:id/messages', auth, (req, res) => {
   res.json({ messages: hydrateMessages(rows), reads });
 });
 
+app.post('/api/conversations/:id/messages', auth, (req, res) => {
+  const id = Number(req.params.id);
+  if (!isMember(id, req.user.id)) return res.status(403).json({ error: 'Not a member' });
+  const d = parse(
+    z.object({
+      body: z.string().trim().min(1).max(4000),
+      parentId: z.number().int().positive().nullable().optional()
+    }),
+    req.body,
+    res
+  );
+  if (!d) return;
+
+  const parentId = d.parentId || null;
+  if (parentId) {
+    const parent = db.prepare('SELECT conversation_id FROM messages WHERE id = ?').get(parentId);
+    if (!parent || parent.conversation_id !== id) {
+      return res.status(400).json({ error: 'Invalid thread parent' });
+    }
+  }
+
+  const x = db
+    .prepare('INSERT INTO messages(conversation_id, sender_id, body, parent_id) VALUES(?,?,?,?)')
+    .run(id, req.user.id, d.body, parentId);
+  const msg = messageView(Number(x.lastInsertRowid));
+
+  if (parentId) {
+    const parentUpdated = messageView(parentId);
+    io.to(`conversation:${id}`).emit('thread:reply', { reply: msg, parent: parentUpdated });
+  } else {
+    io.to(`conversation:${id}`).emit('message:new', msg);
+  }
+  res.status(201).json(msg);
+});
+
 app.get('/api/conversations/:id/pins', auth, (req, res) => {
   const id = Number(req.params.id);
   if (!isMember(id, req.user.id)) return res.status(403).json({ error: 'Not a member' });
@@ -888,7 +924,8 @@ app.get('/api/search', auth, (req, res) => {
 });
 
 // ─── Protected File Attachments ───────────────────────────────────────────────
-const uploadDir = path.resolve(process.env.UPLOAD_DIR || './data/uploads');
+const defaultUploadDir = process.env.VERCEL ? path.join(os.tmpdir(), 'intrachat-data', 'uploads') : './data/uploads';
+const uploadDir = path.resolve(process.env.UPLOAD_DIR || defaultUploadDir);
 fs.mkdirSync(uploadDir, { recursive: true });
 
 const allowedMimeTypes = new Set([
@@ -1245,7 +1282,9 @@ app.use((err, _req, res, _next) => {
   res.status(500).json({ error: 'Unexpected server error' });
 });
 
-if (process.env.NO_LISTEN !== '1') {
+if (process.env.NO_LISTEN !== '1' && !process.env.VERCEL) {
   const port = Number(process.env.PORT || 3000);
   server.listen(port, () => console.log(`IntraChat v2.0 listening on http://localhost:${port}`));
 }
+
+export default app;

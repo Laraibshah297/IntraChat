@@ -1,9 +1,11 @@
 import Database from 'better-sqlite3';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import bcrypt from 'bcryptjs';
 
-const dataDir = path.resolve(process.env.DATA_DIR || './data');
+const defaultDataDir = process.env.VERCEL ? path.join(os.tmpdir(), 'intrachat-data') : './data';
+const dataDir = path.resolve(process.env.DATA_DIR || defaultDataDir);
 fs.mkdirSync(dataDir, { recursive: true });
 
 export const db = new Database(path.join(dataDir, 'intrachat.db'));
