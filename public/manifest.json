@@ -1,0 +1,10 @@
+{
+  "name": "IntraChat — Enterprise Intranet Messaging",
+  "short_name": "IntraChat",
+  "description": "Self-hosted, air-gap ready team messaging with channels, threads, search, webhooks, and audit logging.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0b1220",
+  "theme_color": "#635bff",
+  "orientation": "any"
+}

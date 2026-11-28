@@ -1,0 +1,9 @@
+services:
+  intrachat:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    ports: ["3000:3000"]
+    volumes: ["intrachat-data:/app/data"]
+volumes:
+  intrachat-data:

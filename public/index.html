@@ -1,0 +1,388 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#635bff">
+  <meta name="description" content="IntraChat — Self-hosted enterprise team messaging platform with channels, threads, full-text search, webhooks, and audit logging.">
+  <link rel="manifest" href="/manifest.json">
+  <title>IntraChat — Enterprise Team Messaging</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <!-- ─── Auth / Product Landing View ─── -->
+  <section id="loginView" class="auth-shell">
+    <div class="brand-panel">
+      <div class="brand-top">
+        <div class="mark">IC</div>
+        <span class="version-pill">v2.0 Enterprise</span>
+      </div>
+      <h1>Work conversations,<br><span>kept inside.</span></h1>
+      <p class="hero-lead">
+        Zero-cloud, self-hosted team messaging built for security-first organizations, air-gapped networks, and high-velocity teams.
+      </p>
+      <div class="feature-grid">
+        <div class="feature-chip"><strong>Channels &amp; Threads</strong><span>Structured async collaboration</span></div>
+        <div class="feature-chip"><strong>FTS5 Instant Search</strong><span>Find any message in milliseconds</span></div>
+        <div class="feature-chip"><strong>CI/CD Webhooks</strong><span>Slack-compatible bot alerts</span></div>
+        <div class="feature-chip"><strong>Audit &amp; Export</strong><span>Compliance-ready governance</span></div>
+      </div>
+      <p class="brand-foot">100% Self-Hosted · Zero External Telemetry · SQLite WAL</p>
+    </div>
+
+    <form id="loginForm" class="auth-card">
+      <p class="eyebrow">INTRACHAT WORKSPACE</p>
+      <h2>Welcome back</h2>
+      <p class="muted">Sign in with your organization credentials.</p>
+      <label>
+        Work Email
+        <input name="email" type="email" autocomplete="username" placeholder="you@company.local" value="admin@intrachat.local" required>
+      </label>
+      <label>
+        Password
+        <input name="password" type="password" autocomplete="current-password" placeholder="Enter your password" required>
+      </label>
+      <p id="loginError" class="error"></p>
+      <button class="primary" type="submit">Sign in to workspace</button>
+      <p class="auth-hint muted">Protected by HTTP-only sessions, rate limiting, and audit logging.</p>
+    </form>
+  </section>
+
+  <!-- ─── Main Application Shell ─── -->
+  <main id="appView" class="app hidden">
+    <!-- Left Navigation Rail -->
+    <aside class="rail" aria-label="Workspace navigation">
+      <div class="mark small" title="IntraChat v2.0">IC</div>
+      <button id="chatsRailBtn" class="rail-btn active" title="Messages">💬</button>
+      <button id="discoverRailBtn" class="rail-btn" title="Browse public channels">🌐</button>
+      <button id="searchRailBtn" class="rail-btn" title="Search & Command Palette (Ctrl+K)">🔍</button>
+      <button id="adminRailBtn" class="rail-btn hidden" title="Admin Console">🛡️</button>
+      <span class="grow"></span>
+      <button id="notifToggleBtn" class="rail-btn" title="Desktop notifications">🔔</button>
+      <button id="themeToggleBtn" class="rail-btn" title="Toggle Dark / Light mode">🌓</button>
+      <button id="profileRailBtn" class="rail-avatar-btn" title="Profile & Status">
+        <div id="myAvatar" class="avatar"></div>
+        <span id="myStatusDot" class="status-dot online"></span>
+      </button>
+      <button id="logoutBtn" class="rail-btn" title="Sign out">↪</button>
+    </aside>
+
+    <!-- Conversation Sidebar -->
+    <aside class="sidebar">
+      <header class="sidebar-header">
+        <div>
+          <p id="workspaceLabel" class="eyebrow">WORKSPACE</p>
+          <h2>Messages</h2>
+        </div>
+        <button id="newChatBtn" class="icon-btn" title="New channel, group or DM">＋</button>
+      </header>
+
+      <div class="sidebar-controls">
+        <button id="cmdPaletteTrigger" class="cmd-trigger" type="button">
+          <span>⌕ Jump or search…</span>
+          <kbd>Ctrl K</kbd>
+        </button>
+        <input id="sidebarFilter" class="filter-input" placeholder="Filter sidebar…" autocomplete="off">
+      </div>
+
+      <div id="conversationList" class="conversation-list"></div>
+    </aside>
+
+    <!-- Main Chat Area -->
+    <section class="chat" id="chatSection">
+      <div id="emptyState" class="empty">
+        <div class="empty-art">✦</div>
+        <h2>Your workspace conversations live here</h2>
+        <p>Select a channel or direct message, or press <kbd>Ctrl+K</kbd> to jump anywhere.</p>
+        <div class="empty-actions">
+          <button id="emptyNewChatBtn" class="primary sm" type="button">New Conversation</button>
+          <button id="emptyBrowseBtn" class="secondary sm" type="button">Browse Channels</button>
+        </div>
+      </div>
+
+      <div id="chatPane" class="hidden full">
+        <header class="chat-header">
+          <button id="mobileBackBtn" class="icon-btn mobile-only" title="Back to conversations">←</button>
+          <div id="chatAvatar" class="avatar"></div>
+          <div class="chat-header-info">
+            <div class="chat-title-row">
+              <h3 id="chatTitle"></h3>
+              <span id="chatKindBadge" class="pill hidden"></span>
+            </div>
+            <p id="chatStatus" class="muted">Organization conversation</p>
+          </div>
+          <div class="chat-header-actions">
+            <button id="chatSearchBtn" class="icon-btn" title="Search in this conversation">🔍</button>
+            <button id="pinsBtn" class="icon-btn" title="Pinned messages">📌</button>
+            <button id="membersBtn" class="icon-btn" title="Members">👥</button>
+            <button id="muteBtn" class="icon-btn" title="Mute notifications">🔔</button>
+            <button id="channelSettingsBtn" class="icon-btn hidden" title="Channel settings">⚙️</button>
+          </div>
+        </header>
+
+        <div id="dropOverlay" class="drop-overlay hidden">
+          <div class="drop-box">📎 Drop file to upload to this conversation</div>
+        </div>
+
+        <div id="messageList" class="messages"></div>
+
+        <div id="mentionPopup" class="mention-popup hidden"></div>
+
+        <form id="composer" class="composer">
+          <label class="attach" title="Attach file (or drag & drop)">
+            ＋
+            <input id="fileInput" type="file" hidden>
+          </label>
+          <textarea id="messageInput" rows="1" maxlength="4000" placeholder="Write a message… (Markdown & @mentions supported)" autocomplete="off"></textarea>
+          <button id="emojiBtn" class="ghost-btn" type="button" title="Insert emoji">☺</button>
+          <button class="send-btn" type="submit" title="Send (Enter)">➤</button>
+        </form>
+        <div id="emojiPicker" class="emoji-picker hidden"></div>
+      </div>
+    </section>
+
+    <!-- Contextual Right Drawer (Threads / Pins / Members) -->
+    <aside id="rightDrawer" class="drawer hidden">
+      <header class="drawer-header">
+        <div>
+          <p id="drawerEyebrow" class="eyebrow">DETAILS</p>
+          <h3 id="drawerTitle">Thread</h3>
+        </div>
+        <button id="closeDrawerBtn" class="icon-btn" title="Close">×</button>
+      </header>
+      <div id="drawerBody" class="drawer-body"></div>
+      <form id="threadComposer" class="composer compact hidden">
+        <input id="threadInput" maxlength="4000" placeholder="Reply in thread…" autocomplete="off">
+        <button class="send-btn" type="submit" title="Reply">➤</button>
+      </form>
+    </aside>
+  </main>
+
+  <!-- ─── Toast Notifications ─── -->
+  <div id="toastStack" class="toast-stack" aria-live="polite"></div>
+
+  <!-- ─── Command Palette & Global Search Modal ─── -->
+  <dialog id="cmdDialog" class="cmd-dialog">
+    <div class="cmd-box">
+      <div class="cmd-input-row">
+        <span>⌕</span>
+        <input id="cmdInput" placeholder="Search channels, people, or message history…" autocomplete="off">
+        <button id="closeCmdBtn" class="icon-btn" type="button">×</button>
+      </div>
+      <div id="cmdResults" class="cmd-results"></div>
+    </div>
+  </dialog>
+
+  <!-- ─── New Conversation / Channel Modal ─── -->
+  <dialog id="newChatDialog">
+    <form method="dialog" class="modal">
+      <div class="modal-head">
+        <div>
+          <p class="eyebrow">NEW CONVERSATION</p>
+          <h2>Start chatting</h2>
+        </div>
+        <button value="cancel" class="icon-btn">×</button>
+      </div>
+      <label>
+        Type
+        <select id="chatKind">
+          <option value="channel">Channel (#public or private)</option>
+          <option value="direct">Direct message</option>
+          <option value="group">Private group</option>
+        </select>
+      </label>
+      <div id="channelFields">
+        <label>
+          Name
+          <input id="groupName" maxlength="80" placeholder="e.g. engineering or product-launch">
+        </label>
+        <label id="topicWrap">
+          Topic (optional)
+          <input id="groupTopic" maxlength="200" placeholder="What is this channel about?">
+        </label>
+        <label id="privateWrap" class="checkbox-row">
+          <input id="channelPrivate" type="checkbox">
+          <span>Make this a private channel (invite-only)</span>
+        </label>
+      </div>
+      <fieldset>
+        <legend>People</legend>
+        <div id="peopleList" class="people"></div>
+      </fieldset>
+      <p id="chatError" class="error"></p>
+      <button id="createChatBtn" value="default" class="primary">Create</button>
+    </form>
+  </dialog>
+
+  <!-- ─── Browse Public Channels Modal ─── -->
+  <dialog id="discoverDialog">
+    <div class="modal">
+      <div class="modal-head">
+        <div>
+          <p class="eyebrow">CHANNEL DIRECTORY</p>
+          <h2>Public channels</h2>
+        </div>
+        <button id="closeDiscoverBtn" class="icon-btn" type="button">×</button>
+      </div>
+      <div id="discoverList" class="discover-list"></div>
+    </div>
+  </dialog>
+
+  <!-- ─── Channel Settings Modal ─── -->
+  <dialog id="channelSettingsDialog">
+    <form method="dialog" class="modal">
+      <div class="modal-head">
+        <div>
+          <p class="eyebrow">CONVERSATION SETTINGS</p>
+          <h2>Edit details</h2>
+        </div>
+        <button value="cancel" class="icon-btn">×</button>
+      </div>
+      <label>Name<input id="editChannelName" maxlength="80" required></label>
+      <label>Topic<input id="editChannelTopic" maxlength="200"></label>
+      <label>Description<input id="editChannelDesc" maxlength="500"></label>
+      <p id="channelSettingsError" class="error"></p>
+      <div class="modal-actions">
+        <button id="leaveChannelBtn" type="button" class="danger-outline">Leave</button>
+        <button id="saveChannelBtn" value="default" class="primary">Save changes</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- ─── Profile & Security Modal ─── -->
+  <dialog id="profileDialog">
+    <div class="modal">
+      <div class="modal-head">
+        <div>
+          <p class="eyebrow">ACCOUNT &amp; STATUS</p>
+          <h2>Your profile</h2>
+        </div>
+        <button id="closeProfileBtn" class="icon-btn" type="button">×</button>
+      </div>
+      <div class="tabs">
+        <button class="tab active" data-profile-tab="profile">Profile</button>
+        <button class="tab" data-profile-tab="security">Security</button>
+      </div>
+      <form id="profileForm" class="tab-panel">
+        <label>Display Name<input id="profName" minlength="2" maxlength="80" required></label>
+        <div class="two-col">
+          <label>Job Title<input id="profTitle" maxlength="80" placeholder="e.g. Staff Engineer"></label>
+          <label>Department<input id="profDept" maxlength="80" placeholder="e.g. Engineering"></label>
+        </div>
+        <div class="two-col">
+          <label>
+            Availability
+            <select id="profStatus">
+              <option value="online">🟢 Online</option>
+              <option value="away">🟡 Away</option>
+              <option value="busy">🔴 Busy</option>
+              <option value="dnd">⛔ Do Not Disturb</option>
+            </select>
+          </label>
+          <label>Avatar Color<input id="profColor" type="color" value="#635bff"></label>
+        </div>
+        <label>Custom Status<input id="profStatusText" maxlength="120" placeholder="In a meeting, shipping v2.0…"></label>
+        <p id="profileError" class="error"></p>
+        <button class="primary" type="submit">Save profile</button>
+      </form>
+      <form id="passwordForm" class="tab-panel hidden">
+        <label>Current Password<input id="curPassword" type="password" minlength="8" required></label>
+        <label>New Password (min 10 chars)<input id="newUserPassword" type="password" minlength="10" required></label>
+        <p id="passwordError" class="error"></p>
+        <button class="primary" type="submit">Update password</button>
+      </form>
+    </div>
+  </dialog>
+
+  <!-- ─── Enterprise Admin Console Modal ─── -->
+  <dialog id="adminDialog" class="wide-dialog">
+    <div class="modal">
+      <div class="modal-head">
+        <div>
+          <p class="eyebrow">ENTERPRISE GOVERNANCE</p>
+          <h2>Admin Console</h2>
+        </div>
+        <button id="closeAdminBtn" class="icon-btn" type="button">×</button>
+      </div>
+      <div class="tabs">
+        <button class="tab active" data-admin-tab="overview">Overview</button>
+        <button class="tab" data-admin-tab="users">Users</button>
+        <button class="tab" data-admin-tab="webhooks">Webhooks</button>
+        <button class="tab" data-admin-tab="audit">Audit Log</button>
+      </div>
+
+      <!-- Overview Tab -->
+      <div id="adminTab-overview" class="tab-panel">
+        <div id="statsGrid" class="stats-grid"></div>
+        <div class="chart-card">
+          <h4>7-Day Message Volume</h4>
+          <div id="activityChart" class="bar-chart"></div>
+        </div>
+        <div class="export-bar">
+          <div>
+            <strong>Compliance Data Export</strong>
+            <p class="muted">Download full workspace users, channels, and message archive (JSON).</p>
+          </div>
+          <a href="/api/admin/export" class="secondary sm">Export JSON</a>
+        </div>
+      </div>
+
+      <!-- Users Tab -->
+      <div id="adminTab-users" class="tab-panel hidden">
+        <form id="addUserForm" class="inline-card">
+          <h4>Add team member</h4>
+          <div class="two-col">
+            <input id="newName" placeholder="Full name" minlength="2" required>
+            <input id="newEmail" type="email" placeholder="email@company.local" required>
+          </div>
+          <div class="three-col">
+            <input id="newPassword" type="password" placeholder="Temp password (min 10)" minlength="10" required>
+            <input id="newTitle" placeholder="Title (optional)">
+            <select id="newRole">
+              <option value="member">Member</option>
+              <option value="admin">Administrator</option>
+            </select>
+          </div>
+          <p id="adminError" class="error"></p>
+          <button class="primary sm" type="submit">Create Account</button>
+        </form>
+        <div id="adminUsersList" class="table-wrap"></div>
+      </div>
+
+      <!-- Webhooks Tab -->
+      <div id="adminTab-webhooks" class="tab-panel hidden">
+        <form id="addWebhookForm" class="inline-card">
+          <h4>Create Incoming Webhook (CI/CD, GitHub, Alerts)</h4>
+          <div class="two-col">
+            <input id="webhookName" placeholder="Bot name (e.g. GitHub Actions)" minlength="2" required>
+            <select id="webhookChannel" required></select>
+          </div>
+          <p id="webhookError" class="error"></p>
+          <button class="primary sm" type="submit">Generate Webhook Token</button>
+        </form>
+        <div id="webhooksList" class="table-wrap"></div>
+      </div>
+
+      <!-- Audit Log Tab -->
+      <div id="adminTab-audit" class="tab-panel hidden">
+        <div id="auditLogsList" class="table-wrap"></div>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- ─── Image Lightbox Modal ─── -->
+  <dialog id="lightboxDialog" class="lightbox-dialog">
+    <img id="lightboxImg" alt="Attachment preview">
+    <div class="lightbox-bar">
+      <span id="lightboxCaption"></span>
+      <div class="lightbox-actions">
+        <a id="lightboxDownload" class="secondary sm" download>Download</a>
+        <button id="closeLightboxBtn" class="primary sm" type="button">Close</button>
+      </div>
+    </div>
+  </dialog>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
